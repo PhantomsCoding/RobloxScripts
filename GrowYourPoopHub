@@ -1,0 +1,1060 @@
+-- grow your poop farmer
+-- made by drakestepson
+
+local players = game:GetService("Players")
+local workspace = game:GetService("Workspace")
+local replicatedstorage = game:GetService("ReplicatedStorage")
+local runservice = game:GetService("RunService")
+local userinput = game:GetService("UserInputService")
+local tweenservice = game:GetService("TweenService")
+local localplayer = players.LocalPlayer
+
+-- config
+local running = false
+local settings = {
+    farmblobs = true,
+    farmpresents = true,
+    farmbots = false,
+    farmplayers = false,
+    autolucky = false,
+    legitpvp = false,        -- smooth walk to players/bots
+    legitfarm = false,       -- smooth walk to blobs/presents
+    mypower = 0,
+    myraw = "0",
+    walkspeed = 50,
+    jumppower = 50,
+    infinitejump = false,
+    noclip = false
+}
+
+-- blob values (no vip)
+local tiers = {
+    ["Crimson"] = 500, ["Cyan"] = 400, ["Lime"] = 350,
+    ["Orange"] = 300, ["Peach"] = 250, ["Hell"] = 150,
+    ["CocaCola"] = 75, ["Juice"] = 60, ["yellow"] = 40,
+    ["sky"] = 35, ["red"] = 30, ["pink"] = 25,
+    ["Green"] = 20, ["blue"] = 15, ["Black"] = 10
+}
+
+-- util funcs
+local function parseval(str)
+    if type(str) == "number" then return str end
+    if not str then return 0 end
+    str = tostring(str):gsub("%s", "")
+    local num, sfx = str:match("^([%d%.]+)([mkbMKB]?)")
+    if not num then return 0 end
+    num = tonumber(num) or 0
+    sfx = sfx:lower()
+    if sfx == "k" then num = num * 1000
+    elseif sfx == "m" then num = num * 1000000
+    elseif sfx == "b" then num = num * 1000000000 end
+    return math.floor(num)
+end
+
+local function getvalfrommodel(mdl)
+    if not mdl then return nil end
+    local ok, res = pcall(function()
+        local vis = mdl:FindFirstChild("Visible") or mdl:FindFirstChild("visible")
+        if not vis then return nil end
+        local inf = vis:FindFirstChild("Info") or vis:FindFirstChild("info")
+        if not inf then return nil end
+        local val = inf:FindFirstChild("Value") or inf:FindFirstChild("value")
+        if val then
+            if val:IsA("ValueBase") then return val.Value end
+            if val:IsA("TextLabel") or val:IsA("TextBox") then return val.Text end
+        end
+        for _, v in pairs(inf:GetDescendants()) do
+            if v:IsA("TextLabel") or v:IsA("TextBox") then return v.Text end
+        end
+        return nil
+    end)
+    if ok and res then return parseval(res), tostring(res) end
+    return nil, nil
+end
+
+local function getmypower()
+    local name = localplayer.Name
+    local mdl = workspace:FindFirstChild(name)
+    if mdl then
+        local val, raw = getvalfrommodel(mdl)
+        if val then return val, raw end
+    end
+    local char = localplayer.Character
+    if char then
+        if char:GetAttribute("Value") then return parseval(char:GetAttribute("Value")), tostring(char:GetAttribute("Value")) end
+        if char:GetAttribute("Power") then return char:GetAttribute("Power"), tostring(char:GetAttribute("Power")) end
+    end
+    return 0, "0"
+end
+
+-- ui setup
+local gui = Instance.new("ScreenGui")
+gui.Name = "gyb"
+gui.Parent = game:GetService("CoreGui")
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 400, 0, 380)
+main.Position = UDim2.new(0, 20, 0, 20)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = gui
+
+-- title bar
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 30)
+top.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+top.Parent = main
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -35, 1, 0)
+title.Position = UDim2.new(0, 8, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "grow your poop farmer"
+title.TextColor3 = Color3.fromRGB(220, 220, 220)
+title.Font = Enum.Font.SourceSansSemibold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = top
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.new(0, 30, 0, 30)
+close.Position = UDim2.new(1, -30, 0, 0)
+close.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+close.Text = "×"
+close.TextColor3 = Color3.fromRGB(255, 70, 70)
+close.Font = Enum.Font.SourceSansBold
+close.TextSize = 18
+close.Parent = top
+close.MouseButton1Click:Connect(function()
+    running = false
+    gui:Destroy()
+end)
+
+-- sidebar
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 90, 1, -30)
+sidebar.Position = UDim2.new(0, 0, 0, 30)
+sidebar.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+sidebar.Parent = main
+
+-- content area
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -90, 1, -50)
+content.Position = UDim2.new(0, 90, 0, 30)
+content.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+content.Parent = main
+
+-- credit
+local credit = Instance.new("TextLabel")
+credit.Size = UDim2.new(1, 0, 0, 20)
+credit.Position = UDim2.new(0, 0, 1, -20)
+credit.BackgroundTransparency = 1
+credit.Text = "made by drakestepson"
+credit.TextColor3 = Color3.fromRGB(90, 90, 90)
+credit.Font = Enum.Font.SourceSans
+credit.TextSize = 10
+credit.Parent = main
+
+-- tab system
+local tabs = {}
+local currenttab = "farm"
+
+local function switchtab(name)
+    currenttab = name
+    for n, d in pairs(tabs) do
+        d.btn.BackgroundColor3 = (n == name) and Color3.fromRGB(0, 120, 200) or Color3.fromRGB(35, 35, 35)
+        d.frame.Visible = (n == name)
+    end
+end
+
+local function createtab(name, y)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.9, 0, 0, 28)
+    btn.Position = UDim2.new(0.05, 0, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 12
+    btn.Parent = sidebar
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -12, 1, -12)
+    frame.Position = UDim2.new(0, 6, 0, 6)
+    frame.BackgroundTransparency = 1
+    frame.Visible = false
+    frame.Parent = content
+    
+    tabs[name] = {btn = btn, frame = frame}
+    btn.MouseButton1Click:Connect(function() switchtab(name) end)
+    return frame
+end
+
+-- create tabs
+local farmtab = createtab("farm", 10)
+local infotab = createtab("info", 44)
+local leadertab = createtab("leader", 78)
+local playertab = createtab("player", 112)
+
+-- power display (global)
+local powerlbl = Instance.new("TextLabel")
+powerlbl.Size = UDim2.new(1, 0, 0, 26)
+powerlbl.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+powerlbl.Text = "power: ..."
+powerlbl.TextColor3 = Color3.fromRGB(0, 255, 130)
+powerlbl.Font = Enum.Font.SourceSansBold
+powerlbl.TextSize = 13
+powerlbl.Parent = farmtab
+
+local function updatepower()
+    local val, raw = getmypower()
+    if val > 0 then
+        settings.mypower = val
+        settings.myraw = raw
+        powerlbl.Text = "power: " .. raw .. " (" .. tostring(val) .. ")"
+        powerlbl.TextColor3 = Color3.fromRGB(0, 255, 130)
+    else
+        powerlbl.Text = "power: not found"
+        powerlbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+    end
+end
+
+updatepower()
+task.spawn(function()
+    while gui.Parent do
+        task.wait(0.5)
+        updatepower()
+    end
+end)
+
+-- start button
+local startbtn = Instance.new("TextButton")
+startbtn.Size = UDim2.new(1, 0, 0, 34)
+startbtn.Position = UDim2.new(0, 0, 0, 32)
+startbtn.BackgroundColor3 = Color3.fromRGB(0, 140, 0)
+startbtn.Text = "start"
+startbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startbtn.Font = Enum.Font.SourceSansBold
+startbtn.TextSize = 16
+startbtn.Parent = farmtab
+
+startbtn.MouseButton1Click:Connect(function()
+    running = not running
+    if running then
+        startbtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+        startbtn.Text = "stop"
+    else
+        startbtn.BackgroundColor3 = Color3.fromRGB(0, 140, 0)
+        startbtn.Text = "start"
+    end
+end)
+
+-- status
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, 0, 0, 36)
+status.Position = UDim2.new(0, 0, 0, 70)
+status.BackgroundColor3 = Color3.fromRGB(24, 24, 24)
+status.Text = "ready"
+status.TextColor3 = Color3.fromRGB(140, 140, 140)
+status.Font = Enum.Font.SourceSans
+status.TextSize = 12
+status.TextWrapped = true
+status.Parent = farmtab
+
+-- toggle creator
+local function maketoggle(parent, text, y, setting, color)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.48, 0, 0, 26)
+    btn.Position = UDim2.new(0, 0, 0, y)
+    btn.BackgroundColor3 = settings[setting] and (color or Color3.fromRGB(0, 100, 170)) or Color3.fromRGB(45, 45, 45)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.SourceSansSemibold
+    btn.TextSize = 11
+    btn.Parent = parent
+    
+    btn.MouseButton1Click:Connect(function()
+        settings[setting] = not settings[setting]
+        btn.BackgroundColor3 = settings[setting] and (color or Color3.fromRGB(0, 100, 170)) or Color3.fromRGB(45, 45, 45)
+    end)
+    return btn
+end
+
+-- farm toggles - row 1
+maketoggle(farmtab, "players", 112, "farmplayers").Position = UDim2.new(0, 0, 0, 112)
+maketoggle(farmtab, "bots", 112, "farmbots").Position = UDim2.new(0.52, 0, 0, 112)
+
+-- farm toggles - row 2
+maketoggle(farmtab, "blobs", 142, "farmblobs").Position = UDim2.new(0, 0, 0, 142)
+maketoggle(farmtab, "presents", 142, "farmpresents").Position = UDim2.new(0.52, 0, 0, 142)
+
+-- legit toggles - row 3 (NEW)
+maketoggle(farmtab, "legit pvp", 172, "legitpvp", Color3.fromRGB(180, 100, 0)).Position = UDim2.new(0, 0, 0, 172)
+maketoggle(farmtab, "legit farm", 172, "legitfarm", Color3.fromRGB(180, 100, 0)).Position = UDim2.new(0.52, 0, 0, 172)
+
+-- lucky toggle - row 4
+maketoggle(farmtab, "lucky", 202, "autolucky")
+
+-- lucky block section
+local luckytitle = Instance.new("TextLabel")
+luckytitle.Size = UDim2.new(1, 0, 0, 16)
+luckytitle.Position = UDim2.new(0, 0, 0, 236)
+luckytitle.BackgroundTransparency = 1
+luckytitle.Text = "auto events"
+luckytitle.TextColor3 = Color3.fromRGB(255, 200, 50)
+luckytitle.Font = Enum.Font.SourceSansBold
+luckytitle.TextSize = 12
+luckytitle.Parent = farmtab
+
+local luckystatus = Instance.new("TextLabel")
+luckystatus.Size = UDim2.new(1, 0, 0, 30)
+luckystatus.Position = UDim2.new(0, 0, 0, 254)
+luckystatus.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+luckystatus.Text = "lucky block: waiting..."
+luckystatus.TextColor3 = Color3.fromRGB(150, 150, 150)
+luckystatus.Font = Enum.Font.SourceSans
+luckystatus.TextSize = 11
+luckystatus.TextWrapped = true
+luckystatus.Parent = farmtab
+
+local luckybtn = Instance.new("TextButton")
+luckybtn.Size = UDim2.new(1, 0, 0, 28)
+luckybtn.Position = UDim2.new(0, 0, 0, 288)
+luckybtn.BackgroundColor3 = Color3.fromRGB(160, 130, 0)
+luckybtn.Text = "claim lucky now"
+luckybtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+luckybtn.Font = Enum.Font.SourceSansBold
+luckybtn.TextSize = 12
+luckybtn.Parent = farmtab
+
+-- info tab
+local infotitle = Instance.new("TextLabel")
+infotitle.Size = UDim2.new(1, 0, 0, 20)
+infotitle.Text = "blob values"
+infotitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+infotitle.Font = Enum.Font.SourceSansBold
+infotitle.TextSize = 13
+infotitle.BackgroundTransparency = 1
+infotitle.Parent = infotab
+
+local infoscroll = Instance.new("ScrollingFrame")
+infoscroll.Size = UDim2.new(1, 0, 1, -28)
+infoscroll.Position = UDim2.new(0, 0, 0, 28)
+infoscroll.BackgroundTransparency = 1
+infoscroll.ScrollBarThickness = 4
+infoscroll.CanvasSize = UDim2.new(0, 0, 0, 300)
+infoscroll.Parent = infotab
+
+local function refreshinfo()
+    for _, v in pairs(infoscroll:GetChildren()) do if v:IsA("TextLabel") then v:Destroy() end end
+    local sorted = {}
+    for n, p in pairs(tiers) do table.insert(sorted, {name = n, pts = p}) end
+    table.sort(sorted, function(a, b) return a.pts > b.pts end)
+    
+    for i, d in ipairs(sorted) do
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -8, 0, 22)
+        lbl.Position = UDim2.new(0, 4, 0, (i-1)*24)
+        lbl.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+        lbl.Text = d.pts .. " - " .. d.name
+        lbl.Font = Enum.Font.SourceSans
+        lbl.TextSize = 12
+        if d.pts >= 300 then lbl.TextColor3 = Color3.fromRGB(255, 215, 0)
+        elseif d.pts >= 50 then lbl.TextColor3 = Color3.fromRGB(100, 200, 255)
+        else lbl.TextColor3 = Color3.fromRGB(180, 180, 180) end
+        lbl.Parent = infoscroll
+    end
+    infoscroll.CanvasSize = UDim2.new(0, 0, 0, #sorted * 24 + 10)
+end
+refreshinfo()
+
+-- leaderboard tab
+local ptitle = Instance.new("TextLabel")
+ptitle.Size = UDim2.new(0.48, 0, 0, 20)
+ptitle.Text = "players"
+ptitle.TextColor3 = Color3.fromRGB(255, 100, 100)
+ptitle.Font = Enum.Font.SourceSansBold
+ptitle.TextSize = 12
+ptitle.BackgroundTransparency = 1
+ptitle.Parent = leadertab
+
+local btitle = Instance.new("TextLabel")
+btitle.Size = UDim2.new(0.48, 0, 0, 20)
+btitle.Position = UDim2.new(0.52, 0, 0, 0)
+btitle.Text = "bots"
+btitle.TextColor3 = Color3.fromRGB(255, 150, 50)
+btitle.Font = Enum.Font.SourceSansBold
+btitle.TextSize = 12
+btitle.BackgroundTransparency = 1
+btitle.Parent = leadertab
+
+local pscroll = Instance.new("ScrollingFrame")
+pscroll.Size = UDim2.new(0.48, 0, 1, -24)
+pscroll.Position = UDim2.new(0, 0, 0, 24)
+pscroll.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+pscroll.ScrollBarThickness = 3
+pscroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+pscroll.Parent = leadertab
+
+local bscroll = Instance.new("ScrollingFrame")
+bscroll.Size = UDim2.new(0.48, 0, 1, -24)
+bscroll.Position = UDim2.new(0.52, 0, 0, 24)
+bscroll.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+bscroll.ScrollBarThickness = 3
+bscroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+bscroll.Parent = leadertab
+
+local function updateleader()
+    for _, v in pairs(pscroll:GetChildren()) do if v:IsA("TextLabel") then v:Destroy() end end
+    for _, v in pairs(bscroll:GetChildren()) do if v:IsA("TextLabel") then v:Destroy() end end
+    
+    -- players
+    local plist = {}
+    for _, p in pairs(players:GetPlayers()) do
+        if p == localplayer then continue end
+        local char = workspace:FindFirstChild(p.Name)
+        if char then
+            local val, raw = getvalfrommodel(char)
+            if val then table.insert(plist, {n = p.Name:sub(1,10), v = val, r = raw}) end
+        end
+    end
+    table.sort(plist, function(a, b) return a.v > b.v end)
+    
+    for i, d in ipairs(plist) do
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -6, 0, 20)
+        lbl.Position = UDim2.new(0, 3, 0, (i-1)*22)
+        lbl.BackgroundColor3 = (d.v < settings.mypower) and Color3.fromRGB(35, 60, 35) or Color3.fromRGB(60, 35, 35)
+        lbl.Text = d.n .. ": " .. d.r
+        lbl.TextColor3 = (d.v < settings.mypower) and Color3.fromRGB(100, 255, 100) or Color3.fromRGB(255, 100, 100)
+        lbl.Font = Enum.Font.SourceSans
+        lbl.TextSize = 11
+        lbl.Parent = pscroll
+    end
+    pscroll.CanvasSize = UDim2.new(0, 0, 0, #plist * 22 + 10)
+    
+    -- bots
+    local blist = {}
+    local botsfolder = workspace:FindFirstChild("Bots")
+    if botsfolder then
+        for _, b in pairs(botsfolder:GetChildren()) do
+            if b:IsA("Model") then
+                local val, raw = getvalfrommodel(b)
+                if val then table.insert(blist, {n = b.Name:sub(1,10), v = val, r = raw}) end
+            end
+        end
+    end
+    table.sort(blist, function(a, b) return a.v > b.v end)
+    
+    for i, d in ipairs(blist) do
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -6, 0, 20)
+        lbl.Position = UDim2.new(0, 3, 0, (i-1)*22)
+        lbl.BackgroundColor3 = (d.v < settings.mypower) and Color3.fromRGB(35, 60, 35) or Color3.fromRGB(60, 35, 35)
+        lbl.Text = d.n .. ": " .. d.r
+        lbl.TextColor3 = (d.v < settings.mypower) and Color3.fromRGB(100, 255, 100) or Color3.fromRGB(255, 100, 100)
+        lbl.Font = Enum.Font.SourceSans
+        lbl.TextSize = 11
+        lbl.Parent = bscroll
+    end
+    bscroll.CanvasSize = UDim2.new(0, 0, 0, #blist * 22 + 10)
+end
+
+task.spawn(function()
+    while gui.Parent do
+        if currenttab == "leader" then updateleader() end
+        task.wait(1)
+    end
+end)
+
+-- player tab mods
+local ptitle2 = Instance.new("TextLabel")
+ptitle2.Size = UDim2.new(1, 0, 0, 18)
+ptitle2.Text = "character"
+ptitle2.TextColor3 = Color3.fromRGB(255, 255, 255)
+ptitle2.Font = Enum.Font.SourceSansBold
+ptitle2.TextSize = 13
+ptitle2.BackgroundTransparency = 1
+ptitle2.Parent = playertab
+
+-- speed slider
+local slbl = Instance.new("TextLabel")
+slbl.Size = UDim2.new(1, 0, 0, 14)
+slbl.Position = UDim2.new(0, 4, 0, 24)
+slbl.Text = "speed: 50"
+slbl.TextColor3 = Color3.fromRGB(180, 180, 180)
+slbl.Font = Enum.Font.SourceSans
+slbl.TextSize = 11
+slbl.BackgroundTransparency = 1
+slbl.Parent = playertab
+
+local sbg = Instance.new("Frame")
+sbg.Size = UDim2.new(0.9, 0, 0, 6)
+sbg.Position = UDim2.new(0.05, 0, 0, 40)
+sbg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+sbg.BorderSizePixel = 0
+sbg.Parent = playertab
+
+local sfill = Instance.new("Frame")
+sfill.Size = UDim2.new(0.5, 0, 1, 0)
+sfill.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+sfill.BorderSizePixel = 0
+sfill.Parent = sbg
+
+local sknob = Instance.new("TextButton")
+sknob.Size = UDim2.new(0, 14, 0, 14)
+sknob.Position = UDim2.new(0.5, -7, 0.5, -7)
+sknob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+sknob.Text = ""
+sknob.Parent = sbg
+
+local speedbtn = Instance.new("TextButton")
+speedbtn.Size = UDim2.new(0.9, 0, 0, 22)
+speedbtn.Position = UDim2.new(0.05, 0, 0, 52)
+speedbtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+speedbtn.Text = "enable speed: off"
+speedbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedbtn.Font = Enum.Font.SourceSansSemibold
+speedbtn.TextSize = 11
+speedbtn.Parent = playertab
+
+-- jump slider
+local jlbl = Instance.new("TextLabel")
+jlbl.Size = UDim2.new(1, 0, 0, 14)
+jlbl.Position = UDim2.new(0, 4, 0, 80)
+jlbl.Text = "jump power: 50"
+jlbl.TextColor3 = Color3.fromRGB(180, 180, 180)
+jlbl.Font = Enum.Font.SourceSans
+jlbl.TextSize = 11
+jlbl.BackgroundTransparency = 1
+jlbl.Parent = playertab
+
+local jbg = Instance.new("Frame")
+jbg.Size = UDim2.new(0.9, 0, 0, 6)
+jbg.Position = UDim2.new(0.05, 0, 0, 96)
+jbg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+jbg.BorderSizePixel = 0
+jbg.Parent = playertab
+
+local jfill = Instance.new("Frame")
+jfill.Size = UDim2.new(0.5, 0, 1, 0)
+jfill.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+jfill.BorderSizePixel = 0
+jfill.Parent = jbg
+
+local jknob = Instance.new("TextButton")
+jknob.Size = UDim2.new(0, 14, 0, 14)
+jknob.Position = UDim2.new(0.5, -7, 0.5, -7)
+jknob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+jknob.Text = ""
+jknob.Parent = jbg
+
+local jumpbtn = Instance.new("TextButton")
+jumpbtn.Size = UDim2.new(0.9, 0, 0, 22)
+jumpbtn.Position = UDim2.new(0.05, 0, 0, 108)
+jumpbtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+jumpbtn.Text = "enable jump power: off"
+jumpbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+jumpbtn.Font = Enum.Font.SourceSansSemibold
+jumpbtn.TextSize = 11
+jumpbtn.Parent = playertab
+
+-- can jump toggle
+local jumpenablebtn = Instance.new("TextButton")
+jumpenablebtn.Size = UDim2.new(0.9, 0, 0, 24)
+jumpenablebtn.Position = UDim2.new(0.05, 0, 0, 138)
+jumpenablebtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+jumpenablebtn.Text = "allow jumping: off"
+jumpenablebtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+jumpenablebtn.Font = Enum.Font.SourceSansBold
+jumpenablebtn.TextSize = 11
+jumpenablebtn.Parent = playertab
+
+-- noclip
+local noclipbtn = Instance.new("TextButton")
+noclipbtn.Size = UDim2.new(0.9, 0, 0, 24)
+noclipbtn.Position = UDim2.new(0.05, 0, 0, 168)
+noclipbtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+noclipbtn.Text = "noclip: off"
+noclipbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+noclipbtn.Font = Enum.Font.SourceSansSemibold
+noclipbtn.TextSize = 11
+noclipbtn.Parent = playertab
+
+-- ball size
+local bsTitle = Instance.new("TextLabel")
+bsTitle.Size = UDim2.new(1, 0, 0, 16)
+bsTitle.Position = UDim2.new(0, 0, 0, 200)
+bsTitle.Text = "ball size"
+bsTitle.TextColor3 = Color3.fromRGB(180, 180, 180)
+bsTitle.Font = Enum.Font.SourceSansSemibold
+bsTitle.TextSize = 11
+bsTitle.BackgroundTransparency = 1
+bsTitle.Parent = playertab
+
+local shrink = Instance.new("TextButton")
+shrink.Size = UDim2.new(0.44, 0, 0, 30)
+shrink.Position = UDim2.new(0.03, 0, 0, 220)
+shrink.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+shrink.Text = "shrink"
+shrink.TextColor3 = Color3.fromRGB(255, 255, 255)
+shrink.Font = Enum.Font.SourceSansBold
+shrink.TextSize = 12
+shrink.Parent = playertab
+
+local grow = Instance.new("TextButton")
+grow.Size = UDim2.new(0.44, 0, 0, 30)
+grow.Position = UDim2.new(0.53, 0, 0, 220)
+grow.BackgroundColor3 = Color3.fromRGB(50, 180, 50)
+grow.Text = "grow"
+grow.TextColor3 = Color3.fromRGB(255, 255, 255)
+grow.Font = Enum.Font.SourceSansBold
+grow.TextSize = 12
+grow.Parent = playertab
+
+local resetball = Instance.new("TextButton")
+resetball.Size = UDim2.new(0.9, 0, 0, 22)
+resetball.Position = UDim2.new(0.05, 0, 0, 256)
+resetball.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+resetball.Text = "reset"
+resetball.TextColor3 = Color3.fromRGB(255, 255, 255)
+resetball.Font = Enum.Font.SourceSans
+resetball.TextSize = 11
+resetball.Parent = playertab
+
+-- slider logic
+local function makeslider(knob, fill, label, cfgname, max)
+    local drag = false
+    local val = 50
+    
+    knob.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then drag = true end
+    end)
+    
+    knob.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+    end)
+    
+    userinput.InputChanged:Connect(function(input)
+        if drag and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local pos = math.clamp((input.Position.X - knob.Parent.AbsolutePosition.X) / knob.Parent.AbsoluteSize.X, 0, 1)
+            knob.Position = UDim2.new(pos, -7, 0.5, -7)
+            fill.Size = UDim2.new(pos, 0, 1, 0)
+            val = math.floor(pos * max)
+            settings[cfgname] = val
+            label.Text = label.Text:gsub("%d+", tostring(val))
+        end
+    end)
+    
+    knob.Parent.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local pos = math.clamp((input.Position.X - knob.Parent.AbsolutePosition.X) / knob.Parent.AbsoluteSize.X, 0, 1)
+            knob.Position = UDim2.new(pos, -7, 0.5, -7)
+            fill.Size = UDim2.new(pos, 0, 1, 0)
+            val = math.floor(pos * max)
+            settings[cfgname] = val
+            label.Text = label.Text:gsub("%d+", tostring(val))
+        end
+    end)
+end
+
+makeslider(sknob, sfill, slbl, "walkspeed", 100)
+makeslider(jknob, jfill, jlbl, "jumppower", 100)
+
+-- toggle logic
+local speedcon, jumpcon, noclipcon
+
+speedbtn.MouseButton1Click:Connect(function()
+    local enabled = not speedcon
+    speedbtn.BackgroundColor3 = enabled and Color3.fromRGB(0, 120, 200) or Color3.fromRGB(45, 45, 45)
+    speedbtn.Text = "enable speed: " .. (enabled and "on" or "off")
+    
+    if enabled then
+        speedcon = runservice.RenderStepped:Connect(function()
+            local char = localplayer.Character
+            if char and char:FindFirstChild("Humanoid") then
+                char.Humanoid.WalkSpeed = settings.walkspeed
+            end
+        end)
+    else
+        if speedcon then speedcon:Disconnect() speedcon = nil end
+        local char = localplayer.Character
+        if char and char:FindFirstChild("Humanoid") then char.Humanoid.WalkSpeed = 16 end
+    end
+end)
+
+jumpbtn.MouseButton1Click:Connect(function()
+    local enabled = not jumpcon
+    jumpbtn.BackgroundColor3 = enabled and Color3.fromRGB(0, 180, 100) or Color3.fromRGB(45, 45, 45)
+    jumpbtn.Text = "enable jump power: " .. (enabled and "on" or "off")
+    
+    if enabled then
+        jumpcon = runservice.RenderStepped:Connect(function()
+            local char = localplayer.Character
+            if char and char:FindFirstChild("Humanoid") then
+                char.Humanoid.JumpPower = settings.jumppower
+            end
+        end)
+    else
+        if jumpcon then jumpcon:Disconnect() jumpcon = nil end
+        local char = localplayer.Character
+        if char and char:FindFirstChild("Humanoid") then char.Humanoid.JumpPower = 50 end
+    end
+end)
+
+local canjump = false
+jumpenablebtn.MouseButton1Click:Connect(function()
+    canjump = not canjump
+    jumpenablebtn.BackgroundColor3 = canjump and Color3.fromRGB(255, 180, 0) or Color3.fromRGB(45, 45, 45)
+    jumpenablebtn.Text = "allow jumping: " .. (canjump and "on" or "off")
+    local char = localplayer.Character
+    if char and char:FindFirstChild("Humanoid") then char.Humanoid.JumpEnabled = canjump end
+end)
+
+local noclip = false
+noclipbtn.MouseButton1Click:Connect(function()
+    noclip = not noclip
+    noclipbtn.BackgroundColor3 = noclip and Color3.fromRGB(180, 0, 180) or Color3.fromRGB(45, 45, 45)
+    noclipbtn.Text = "noclip: " .. (noclip and "on" or "off")
+    
+    if noclip then
+        noclipcon = runservice.Stepped:Connect(function()
+            local char = localplayer.Character
+            if char then
+                for _, p in pairs(char:GetDescendants()) do
+                    if p:IsA("BasePart") then p.CanCollide = false end
+                end
+            end
+        end)
+    else
+        if noclipcon then noclipcon:Disconnect() noclipcon = nil end
+        local char = localplayer.Character
+        if char then
+            for _, p in pairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = true end
+            end
+        end
+    end
+end)
+
+-- ball size
+local ballscale = 1
+
+local function findball()
+    local char = localplayer.Character
+    if not char then return nil end
+    return char:FindFirstChild("Ball") or char:FindFirstChild("ball") or char.PrimaryPart or char:FindFirstChildWhichIsA("BasePart")
+end
+
+local function scaleball(mult)
+    local b = findball()
+    if b then
+        b.Size = b.Size * mult
+        if b:FindFirstChild("Mesh") then b.Mesh.Scale = b.Mesh.Scale * mult end
+    end
+end
+
+shrink.MouseButton1Click:Connect(function()
+    ballscale = ballscale * 0.8
+    scaleball(0.8)
+end)
+
+grow.MouseButton1Click:Connect(function()
+    ballscale = ballscale * 1.2
+    scaleball(1.2)
+end)
+
+resetball.MouseButton1Click:Connect(function()
+    local b = findball()
+    if b and ballscale ~= 1 then
+        b.Size = b.Size / ballscale
+        if b:FindFirstChild("Mesh") then b.Mesh.Scale = b.Mesh.Scale / ballscale end
+        ballscale = 1
+    end
+end)
+
+-- lucky block functions
+local luckycooldown = false
+
+local function checklucky()
+    if not settings.autolucky then return end
+    if luckycooldown then return end
+    
+    local lucky = workspace:FindFirstChild("LuckyBlock") or workspace:FindFirstChild("luckyblock")
+    if not lucky then 
+        luckystatus.Text = "lucky block: not found"
+        return 
+    end
+    
+    local block = lucky:FindFirstChild("Block") or lucky:FindFirstChildWhichIsA("BasePart")
+    if not block then 
+        luckystatus.Text = "lucky block: no block"
+        return 
+    end
+    
+    local sg = block:FindFirstChild("SurfaceGui") or block:FindFirstChild("surfaceGui")
+    if not sg then return end
+    
+    local timer = sg:FindFirstChild("Timer") or sg:FindFirstChild("timer")
+    if not timer then return end
+    
+    local txt = ""
+    if timer:IsA("TextLabel") or timer:IsA("TextBox") then txt = timer.Text
+    elseif timer:IsA("StringValue") then txt = timer.Value
+    else txt = tostring(timer.Value) end
+    
+    luckystatus.Text = "lucky block: " .. txt
+    
+    if txt:upper():find("CLAIM") or txt == "0" or txt == "Ready" then
+        luckycooldown = true
+        luckystatus.Text = "lucky block: claiming..."
+        luckystatus.TextColor3 = Color3.fromRGB(255, 215, 0)
+        
+        pcall(function()
+            local ev = replicatedstorage:WaitForChild("Events"):WaitForChild("ClaimLuckyBlock")
+            if ev then ev:FireServer() end
+        end)
+        
+        local click = block:FindFirstChildOfClass("ClickDetector")
+        if click then fireclickdetector(click) end
+        
+        task.spawn(function()
+            wait(3)
+            luckycooldown = false
+        end)
+    end
+end
+
+luckybtn.MouseButton1Click:Connect(function()
+    local lucky = workspace:FindFirstChild("LuckyBlock") or workspace:FindFirstChild("luckyblock")
+    if lucky then
+        local block = lucky:FindFirstChild("Block") or lucky:FindFirstChildWhichIsA("BasePart")
+        if block then
+            pcall(function()
+                local ev = replicatedstorage:WaitForChild("Events"):WaitForChild("ClaimLuckyBlock")
+                ev:FireServer()
+            end)
+            local click = block:FindFirstChildOfClass("ClickDetector")
+            if click then fireclickdetector(click) end
+            luckystatus.Text = "lucky block: manual claim"
+            luckystatus.TextColor3 = Color3.fromRGB(0, 255, 0)
+        end
+    end
+end)
+
+-- movement functions
+local function getchar()
+    local c = localplayer.Character
+    if not c then return nil end
+    return c.PrimaryPart or c:FindFirstChild("HumanoidRootPart") or c:FindFirstChildWhichIsA("BasePart")
+end
+
+local function getpart(mdl)
+    if mdl:IsA("Model") then return mdl.PrimaryPart or mdl:FindFirstChildWhichIsA("BasePart") end
+    return mdl
+end
+
+local currenttween = nil
+
+local function moveto(targetpos, legit)
+    local char = localplayer.Character
+    if not char then return end
+    
+    local hrp = getchar()
+    if not hrp then return end
+    
+    if legit then
+        -- Use Humanoid:MoveTo for custom characters (works with balls)
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid:MoveTo(targetpos + Vector3.new(0, 2, 0))
+        else
+            -- Fallback: manual lerp for parts without humanoid
+            if currenttween then currenttween:Cancel() end
+            local distance = (targetpos - hrp.Position).magnitude
+            local time = distance / 50
+            local tweeninfo = TweenInfo.new(time, Enum.EasingStyle.Linear)
+            currenttween = tweenservice:Create(hrp, tweeninfo, {CFrame = CFrame.new(targetpos + Vector3.new(0, 2, 0))})
+            currenttween:Play()
+        end
+    else
+        -- Instant TP
+        if currenttween then currenttween:Cancel() end
+        hrp.CFrame = CFrame.new(targetpos + Vector3.new(0, 2, 0))
+    end
+end
+
+-- farm functions
+local function getpvptarget(mypower)
+    local targs = {}
+    
+    if settings.farmplayers then
+        for _, p in pairs(players:GetPlayers()) do
+            if p == localplayer then continue end
+            local char = workspace:FindFirstChild(p.Name)
+            if char then
+                local val, raw = getvalfrommodel(char)
+                if val and val < mypower then
+                    local part = getpart(char)
+                    if part then table.insert(targs, {part = part, name = p.Name, val = val, raw = raw, type = "player", obj = char}) end
+                end
+            end
+        end
+    end
+    
+    if settings.farmbots then
+        local bots = workspace:FindFirstChild("Bots")
+        if bots then
+            for _, b in pairs(bots:GetChildren()) do
+                if b:IsA("Model") and b.Parent then
+                    local val, raw = getvalfrommodel(b)
+                    if val and val < mypower then
+                        local part = getpart(b)
+                        if part then table.insert(targs, {part = part, name = b.Name, val = val, raw = raw, type = "bot", obj = b}) end
+                    end
+                end
+            end
+        end
+    end
+    
+    if #targs > 0 then
+        table.sort(targs, function(a, b) return a.val > b.val end)
+        return targs[1]
+    end
+    return nil
+end
+
+local function getpresent()
+    if not settings.farmpresents then return nil end
+    local folder = workspace:FindFirstChild("presents") or workspace:FindFirstChild("Presents")
+    if not folder then return nil end
+    local char = getchar()
+    if not char then return nil end
+    
+    local best = nil
+    local bestdist = 500
+    for _, item in pairs(folder:GetChildren()) do
+        if item:IsA("BasePart") and item.Parent then
+            local dist = (char.Position - item.Position).magnitude
+            if dist < bestdist then bestdist = dist best = item end
+        end
+    end
+    return best
+end
+
+local function getblob()
+    if not settings.farmblobs then return nil end
+    local char = getchar()
+    if not char then return nil end
+    local folder = workspace:FindFirstChild("blobs") or workspace:FindFirstChild("Blobs")
+    if not folder then return nil end
+    
+    local targs = {}
+    for _, b in pairs(folder:GetChildren()) do
+        if b:IsA("BasePart") and b.Parent then
+            local pts = tiers[b.Name] or 10
+            -- NO VIP CHECK - FARM ALL BLOBS
+            local dist = (char.Position - b.Position).magnitude
+            table.insert(targs, {part = b, name = b.Name, val = pts, dist = dist})
+        end
+    end
+    
+    if #targs == 0 then return nil end
+    table.sort(targs, function(a, b) if a.val == b.val then return a.dist < b.dist end return a.val > b.val end)
+    return targs[1]
+end
+
+-- main loop
+task.spawn(function()
+    while gui.Parent do
+        task.wait(0.2) -- Changed from 0.1 to give MoveTo time to work
+        checklucky()
+        
+        if not running then continue end
+        
+        local char = getchar()
+        if not char then continue end
+        
+        local mypower = settings.mypower
+        if mypower == 0 then
+            status.Text = "error: power not detected"
+            continue
+        end
+        
+        -- pvp priority (players/bots)
+        if settings.farmplayers or settings.farmbots then
+            local target = getpvptarget(mypower)
+            if target then
+                status.Text = "[" .. target.type .. "] " .. target.name .. " | " .. target.raw .. " (" .. tostring(target.val) .. ")"
+                status.TextColor3 = target.type == "player" and Color3.fromRGB(255, 80, 80) or Color3.fromRGB(255, 150, 0)
+                
+                moveto(target.part.Position, settings.legitpvp)
+                
+                -- eat logic
+                if (target.part.Position - char.Position).magnitude < 5 then
+                    pcall(function()
+                        firetouchinterest(char, target.part, 0)
+                        task.wait(0.05)
+                        firetouchinterest(char, target.part, 1)
+                        local prompt = target.obj:FindFirstChildOfClass("ProximityPrompt", true)
+                        if prompt then fireproximityprompt(prompt, 0) end
+                    end)
+                end
+                continue
+            end
+        end
+        
+        -- presents before blobs (legit farm logic)
+        local present = getpresent()
+        if present then
+            status.Text = "rare: present"
+            status.TextColor3 = Color3.fromRGB(255, 0, 255)
+            
+            moveto(present.Position, settings.legitfarm)
+            
+            if (present.Position - char.Position).magnitude < 5 then
+                pcall(function()
+                    firetouchinterest(char, present, 0)
+                    task.wait(0.05)
+                    firetouchinterest(char, present, 1)
+                end)
+            end
+            continue
+        end
+        
+        -- blobs
+        local blob = getblob()
+        if blob then
+            status.Text = "farming: " .. blob.name .. " (" .. tostring(blob.val) .. " pts)"
+            status.TextColor3 = blob.val >= 300 and Color3.fromRGB(255, 200, 0) or Color3.fromRGB(200, 200, 200)
+            
+            moveto(blob.part.Position, settings.legitfarm)
+            
+            if (blob.part.Position - char.Position).magnitude < 5 then
+                pcall(function()
+                    firetouchinterest(char, blob.part, 0)
+                    task.wait(0.05)
+                    firetouchinterest(char, blob.part, 1)
+                    local prompt = blob.part:FindFirstChildOfClass("ProximityPrompt")
+                    if prompt then fireproximityprompt(prompt, 0) end
+                end)
+            end
+        else
+            status.Text = "scanning..."
+            status.TextColor3 = Color3.fromRGB(100, 100, 100)
+        end
+    end
+end)
+
+-- antiafk
+localplayer.Idled:Connect(function()
+    game:GetService("VirtualUser"):Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+    wait(1)
+    game:GetService("VirtualUser"):Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+end)
+
+switchtab("farm")
+
+print("loaded farmer by drakestepson")
