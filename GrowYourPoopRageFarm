@@ -1,0 +1,91 @@
+local player = game.Players.LocalPlayer
+local character = workspace.yo_mamaDEAD
+local hitbox = character:WaitForChild("Hitbox")
+local magnet = character:WaitForChild("Magnet")
+
+-- UI
+local gui = Instance.new("ScreenGui", player.PlayerGui)
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 280, 0, 140)
+frame.Position = UDim2.new(0, 10, 0, 10)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+
+local toggle = Instance.new("TextButton", frame)
+toggle.Size = UDim2.new(0.9, 0, 0, 40)
+toggle.Position = UDim2.new(0.05, 0, 0, 10)
+toggle.Text = "VACUUM: OFF"
+toggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+toggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggle.Font = Enum.Font.SourceSansBold
+
+local stats = Instance.new("TextLabel", frame)
+stats.Size = UDim2.new(0.9, 0, 0, 25)
+stats.Position = UDim2.new(0.05, 0, 0, 55)
+stats.Text = "Regular: 0 | VIP: 0"
+stats.TextColor3 = Color3.fromRGB(0, 255, 0)
+
+local massiveBtn = Instance.new("TextButton", frame)
+massiveBtn.Size = UDim2.new(0.9, 0, 0, 30)
+massiveBtn.Position = UDim2.new(0.05, 0, 0, 95)
+massiveBtn.Text = "INFINITE SIZE HITBOX"
+massiveBtn.BackgroundColor3 = Color3.fromRGB(100, 0, 150)
+
+local active = false
+local connection
+local regularCount = 0
+local vipCount = 0
+
+toggle.MouseButton1Click:Connect(function()
+    active = not active
+    
+    if active then
+        toggle.Text = "VACUUM: ON"
+        toggle.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+        
+        -- Make hitbox cover entire map
+        hitbox.Size = Vector3.new(10000, 10000, 10000)
+        magnet.Size = Vector3.new(10000, 10000, 10000)
+        
+        connection = game:GetService("RunService").Heartbeat:Connect(function()
+            -- Regular blobs
+            if workspace:FindFirstChild("Blobs") then
+                for _, blob in pairs(workspace.Blobs:GetChildren()) do
+                    if blob:IsA("BasePart") and blob:FindFirstChild("TouchInterest") then
+                        firetouchinterest(hitbox, blob, 0)
+                        firetouchinterest(hitbox, blob, 1)
+                        regularCount += 1
+                    end
+                end
+            end
+            
+            -- VIP Blobs (with space in name)
+            if workspace:FindFirstChild("Vip Blobs") then
+                for _, blob in pairs(workspace["Vip Blobs"]:GetChildren()) do
+                    if blob:IsA("BasePart") and blob:FindFirstChild("TouchInterest") then
+                        firetouchinterest(hitbox, blob, 0)
+                        firetouchinterest(hitbox, blob, 1)
+                        vipCount += 1
+                    end
+                end
+            end
+            
+            stats.Text = string.format("Regular: %d | VIP: %d", regularCount, vipCount)
+            task.wait(0.01) -- Small delay to prevent crash
+        end)
+    else
+        toggle.Text = "VACUUM: OFF"
+        toggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        if connection then connection:Disconnect() end
+        hitbox.Size = Vector3.new(2, 2, 1) -- Default size
+        magnet.Size = Vector3.new(1, 1, 1)
+    end
+end)
+
+-- Bonus: Instantly max out visual size
+massiveBtn.MouseButton1Click:Connect(function()
+    local tween = character:FindFirstChild("CharacterTween")
+    if tween and tween:FindFirstChild("VisSize") then
+        tween.VisSize.Value = 999999
+        massiveBtn.Text = "SIZE MAXED!"
+    end
+end)
